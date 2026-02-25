@@ -1,0 +1,228 @@
+-- =============================================
+-- FLUXWARE v2 - Universal - 100% Self-Contained
+-- Works in Rivals & almost every game - Feb 2026
+-- =============================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+
+local Settings = {
+    Aimbot = {Enabled = false, FOV = 260, Smooth = 0.23, TeamCheck = true, Part = "Head"},
+    ESP = {Enabled = false},
+    Speed = {Enabled = false, Value = 85},
+    Fly = {Enabled = false, Value = 65},
+    InfJump = {Enabled = false},
+    Spinbot = {Enabled = false, Speed = 28}, -- degrees per second
+    NoClip = {Enabled = false},
+    GodMode = {Enabled = false},
+    Skins = {1, 261, 239, 12345678, 98765432, 55555555, 14233767}, -- popular avatars, change anytime
+    CurrentSkin = 1
+}
+
+-- FOV Circle
+local fovCircle = Drawing.new("Circle")
+fovCircle.Thickness = 2
+fovCircle.Color = Color3.fromRGB(0, 255, 255)
+fovCircle.Filled = false
+fovCircle.Transparency = 0.75
+
+-- ESP cache
+local esp = {}
+
+local function getClosest()
+    local closest, dist = nil, math.huge
+    local mouse = UserInputService:GetMouseLocation()
+    for _, plr in Players:GetPlayers() do
+        if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild(Settings.Aimbot.Part) then
+            local hum = plr.Character:FindFirstChild("Humanoid")
+            if hum and hum.Health > 0 and (not Settings.Aimbot.TeamCheck or plr.Team ~= LocalPlayer.Team) then
+                local pos, onScreen = Camera:WorldToViewportPoint(plr.Character[Settings.Aimbot.Part].Position)
+                if onScreen then
+                    local d = (Vector2.new(pos.X, pos.Y) - mouse).Magnitude
+                    if d < Settings.Aimbot.FOV and d < dist then
+                        dist = d
+                        closest = plr
+                    end
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- Main loop
+RunService.RenderStepped:Connect(function(dt)
+    fovCircle.Position = UserInputService:GetMouseLocation()
+    fovCircle.Radius = Settings.Aimbot.FOV
+    fovCircle.Visible = Settings.Aimbot.Enabled
+
+    -- Aimbot
+    if Settings.Aimbot.Enabled then
+        local target = getClosest()
+        if target and target.Character and target.Character:FindFirstChild(Settings.Aimbot.Part) then
+            local targetPos = target.Character[Settings.Aimbot.Part].Position
+            local cur = Camera.CFrame
+            local goal = CFrame.lookAt(cur.Position, targetPos)
+            Camera.CFrame = cur:Lerp(goal, Settings.Aimbot.Smooth)
+        end
+    end
+
+    -- Spinbot
+    if Settings.Spinbot.Enabled and character and character:FindFirstChild("HumanoidRootPart") then
+        character.HumanoidRootPart.CFrame *= CFrame.Angles(0, math.rad(Settings.Spinbot.Speed * dt), 0)
+    end
+
+    -- Speed
+    if Settings.Speed.Enabled and character and character:FindFirstChild("Humanoid") then
+        character.Humanoid.WalkSpeed = Settings.Speed.Value
+    end
+
+    -- God Mode
+    if Settings.GodMode.Enabled and character and character:FindFirstChild("Humanoid") then
+        character.Humanoid.Health = character.Humanoid.MaxHealth
+    end
+
+    -- NoClip
+    if Settings.NoClip.Enabled and character then
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then part.CanCollide = false end
+        end
+    end
+
+    -- ESP
+    if Settings.ESP.Enabled then
+        for _, plr in Players:GetPlayers() do
+            if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+                if not esp[plr] then
+                    local box = Drawing.new("Square")
+                    box.Thickness = 2; box.Color = Color3.fromRGB(255, 50, 255); box.Filled = false
+                    local name = Drawing.new("Text")
+                    name.Size = 15; name.Color = Color3.new(1,1,1); name.Outline = true; name.Center = true
+                    esp[plr] = {Box = box, Name = name}
+                end
+                local root = plr.Character.HumanoidRootPart
+                local head = plr.Character:FindFirstChild("Head") or root
+                local top = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 2.5, 0))
+                local bot = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
+                if top.Z > 0 then
+                    local height = math.abs(top.Y - bot.Y)
+                    local width = height / 2
+                    esp[plr].Box.Size = Vector2.new(width, height)
+                    esp[plr].Box.Position = Vector2.new(bot.X - width/2, bot.Y - height)
+                    esp[plr].Box.Visible = true
+
+                    esp[plr].Name.Text = plr.Name .. " [" .. math.floor(plr.Character.Humanoid.Health) .. "]"
+                    esp[plr].Name.Position = Vector2.new(bot.X, bot.Y - height - 18)
+                    esp[plr].Name.Visible = true
+                else
+                    esp[plr].Box.Visible = false
+                    esp[plr].Name.Visible = false
+                end
+            end
+        end
+    else
+        for _, v in pairs(esp) do v.Box.Visible = false; v.Name.Visible = false end
+    end
+end)
+
+-- Fly
+local bv, flyConn
+local function toggleFly()
+    Settings.Fly.Enabled = not Settings.Fly.Enabled
+    if Settings.Fly.Enabled then
+        if character and character:FindFirstChild("HumanoidRootPart") then
+            bv = Instance.new("BodyVelocity")
+            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Parent = character.HumanoidRootPart
+            flyConn = RunService.RenderStepped:Connect(function()
+                if not Settings.Fly.Enabled then return end
+                local dir = Vector3.new()
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then dir += Camera.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= Camera.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= Camera.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += Camera.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.new(0,1,0) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.new(0,1,0) end
+                bv.Velocity = dir.Unit * Settings.Fly.Value
+            end)
+        end
+    else
+        if flyConn then flyConn:Disconnect() end
+        if bv then bv:Destroy() end
+    end
+end
+
+-- Infinite Jump
+UserInputService.JumpRequest:Connect(function()
+    if Settings.InfJump.Enabled and character and character:FindFirstChild("Humanoid") then
+        character.Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+-- Keybinds
+UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    local k = inp.KeyCode
+
+    if k == Enum.KeyCode.RightShift then
+        Settings.Aimbot.Enabled = not Settings.Aimbot.Enabled
+        print("Fluxware → Aimbot: " .. (Settings.Aimbot.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.P then
+        Settings.ESP.Enabled = not Settings.ESP.Enabled
+        print("Fluxware → ESP: " .. (Settings.ESP.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.T then
+        Settings.Speed.Enabled = not Settings.Speed.Enabled
+        print("Fluxware → Speed: " .. (Settings.Speed.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.F then
+        toggleFly()
+        print("Fluxware → Fly: " .. (Settings.Fly.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.V then
+        Settings.InfJump.Enabled = not Settings.InfJump.Enabled
+        print("Fluxware → Inf Jump: " .. (Settings.InfJump.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.B then
+        Settings.Spinbot.Enabled = not Settings.Spinbot.Enabled
+        print("Fluxware → Spinbot: " .. (Settings.Spinbot.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.N then
+        Settings.NoClip.Enabled = not Settings.NoClip.Enabled
+        print("Fluxware → NoClip: " .. (Settings.NoClip.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.G then
+        Settings.GodMode.Enabled = not Settings.GodMode.Enabled
+        print("Fluxware → God Mode: " .. (Settings.GodMode.Enabled and "ON ✅" or "OFF ❌"))
+    elseif k == Enum.KeyCode.H then
+        Settings.CurrentSkin = (Settings.CurrentSkin % #Settings.Skins) + 1
+        local id = Settings.Skins[Settings.CurrentSkin]
+        if character and character:FindFirstChild("Humanoid") then
+            local desc = Players:GetHumanoidDescriptionFromUserId(id)
+            character.Humanoid:ApplyDescription(desc)
+            print("Fluxware → Skin changed to UserID: " .. id)
+        end
+    elseif k == Enum.KeyCode.Insert then
+        print("=== FLUXWARE STATUS ===")
+        print("Aimbot:", Settings.Aimbot.Enabled)
+        print("ESP:", Settings.ESP.Enabled)
+        print("Speed:", Settings.Speed.Enabled)
+        print("Fly:", Settings.Fly.Enabled)
+        print("InfJump:", Settings.InfJump.Enabled)
+        print("Spinbot:", Settings.Spinbot.Enabled)
+        print("NoClip:", Settings.NoClip.Enabled)
+        print("GodMode:", Settings.GodMode.Enabled)
+        print("Current Skin ID:", Settings.Skins[Settings.CurrentSkin])
+    end
+end)
+
+-- Respawn handler
+LocalPlayer.CharacterAdded:Connect(function(newChar)
+    character = newChar
+    wait(0.5)
+    if Settings.Speed.Enabled and newChar:FindFirstChild("Humanoid") then
+        newChar.Humanoid.WalkSpeed = Settings.Speed.Value
+    end
+end)
+
+print("✅ FLUXWARE v2 LOADED - Press INSERT for status | RightShift for Aimbot")
